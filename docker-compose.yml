@@ -1,0 +1,25 @@
+services:
+  steam-guard:
+    image: ghcr.io/sunkwibot/steam-guard-desktop:latest
+    container_name: steam-guard
+    restart: unless-stopped
+    ports:
+      # ! Only for this machine and a reverse proxy on it. "8080:8080" opens the page to the
+      # whole network, over plain HTTP.
+      - "127.0.0.1:8080:8080"
+    environment:
+      # ! 12 characters or more. This example value is refused.
+      SGD_PASSWORD: "change-me"
+      TZ: "Etc/UTC"
+    volumes:
+      # ! A named volume: a ./data folder would be created by root and refused by the
+      # server's user.
+      - steam-guard-data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  steam-guard-data:

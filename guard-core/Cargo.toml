@@ -1,6 +1,6 @@
 [package]
 name = "guard-core"
-description = "Steam Guard authenticator core: encrypted vault, codes, confirmations, linking, backups."
+description = "Steam Guard Desktop data: its database, its error codes and the public Steam profiles."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,34 +8,10 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+steam-kit = { workspace = true, features = ["core"] }
 serde = { workspace = true }
-serde_json = { workspace = true }
 ts-rs = { workspace = true }
-time = { version = "0.3", default-features = false, features = ["local-offset", "formatting", "parsing", "macros"] }
-
-# ! The steamguard library crate is MIT/Apache-2.0; only the CLI next to it is
-# GPL, so it can be linked from this MIT project.
-steamguard = "0.18"
-reqwest = { version = "0.12", default-features = false, features = [
-	"blocking",
-	"json",
-	"cookies",
-	"gzip",
-	"rustls-tls",
-] }
-base64 = "0.22"
-aes-gcm = "0.10"
-argon2 = "0.5"
-# ! Legacy Steam Desktop Authenticator maFiles are AES-256-CBC with a
-# PBKDF2-HMAC-SHA1 key, so importing them needs those primitives too.
-aes = "0.8"
-cbc = { version = "0.1", features = ["alloc"] }
-sha1 = "0.10"
-pbkdf2 = "0.12"
+# ! Same major as steam-kit's.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "gzip", "rustls-tls"] }
+roxmltree = "0.21"
 thiserror = "2"
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-zeroize = "1"
-anyhow = "1"
-protobuf = "3.7"
-rusqlite = { version = "0.43", features = ["bundled"] }
-roxmltree = "0.20"

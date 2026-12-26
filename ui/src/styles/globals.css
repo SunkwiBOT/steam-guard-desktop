@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@import "@sunkwi/steam-kit/styles/kit.css";
+
+@theme {
+  --breakpoint-xs: 33.75rem;
+
+  --text-code: 1.375rem;
+  --tracking-code: 0.25rem;
+  --blur-code: 5px;
+}

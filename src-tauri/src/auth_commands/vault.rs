@@ -1,93 +1,49 @@
-use guard_core::authenticator::{AuthError, Authenticator};
+use guard_app::dto::SnapshotDto;
+use guard_app::GuardApp;
 use guard_core::error_code::ErrorCode;
+use steam_kit::secret::Secret;
 use tauri::{AppHandle, State};
 
-use crate::commands::{build_snapshot, SnapshotDto};
-use crate::state::{lock_authenticator, AppState};
-
-pub(super) fn vault_snapshot(app: &AppHandle, state: &AppState) -> SnapshotDto {
-    let snapshot = build_snapshot(state);
-    let vault = &snapshot.vault;
-    crate::logging::write(&format!(
-        "vault: encrypted={} locked={} indexed={} accounts={}",
-        vault.status.encrypted, vault.status.locked, vault.status.indexed, vault.status.count
-    ));
-    crate::tray::refresh_menu(app);
-    snapshot
-}
-
-async fn update_vault(
-    app: &AppHandle,
-    state: &AppState,
-    action: impl FnOnce(&mut Authenticator) -> Result<(), AuthError> + Send + 'static,
-) -> Result<SnapshotDto, String> {
-    let authenticator = state.authenticator();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut guard = lock_authenticator(&authenticator);
-        action(&mut guard).map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|_| ErrorCode::WorkerFailed.to_string())??;
-    // ! vault_snapshot locks the authenticator again: keep it outside the blocking closure.
-    let snapshot = vault_snapshot(app, state);
-    if snapshot.vault.status.encrypted && !snapshot.vault.status.locked {
-        state.note_vault_unlocked();
-    } else {
-        state.note_vault_locked();
-    }
-    Ok(snapshot)
-}
+use crate::commands::on_worker_then_tray;
 
 #[tauri::command]
 pub async fn authenticator_unlock(
     app: AppHandle,
-    state: State<'_, AppState>,
-    passphrase: String,
-) -> Result<SnapshotDto, String> {
-    let passphrase = zeroize::Zeroizing::new(passphrase);
-    crate::logging::run_async("authenticator_unlock", async {
-        update_vault(&app, &state, move |guard| {
-            guard.unlock(&passphrase).map(|_| ())
-        })
-        .await
-    })
-    .await
+    guard: State<'_, GuardApp>,
+    passphrase: Secret,
+) -> Result<SnapshotDto, ErrorCode> {
+    on_worker_then_tray(&app, guard, |guard| guard.authenticator_unlock(passphrase)).await
 }
 
 #[tauri::command]
 pub async fn authenticator_lock(
     app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<SnapshotDto, String> {
-    crate::logging::run_async("authenticator_lock", async {
-        update_vault(&app, &state, |guard| guard.lock()).await
-    })
-    .await
+    guard: State<'_, GuardApp>,
+) -> Result<SnapshotDto, ErrorCode> {
+    on_worker_then_tray(&app, guard, GuardApp::authenticator_lock).await
 }
 
 #[tauri::command]
 pub async fn authenticator_set_passphrase(
     app: AppHandle,
-    state: State<'_, AppState>,
-    passphrase: Option<String>,
-    current_password: Option<String>,
-) -> Result<SnapshotDto, String> {
-    let passphrase = passphrase.map(zeroize::Zeroizing::new);
-    let current_password = current_password.map(zeroize::Zeroizing::new);
-    crate::logging::run_async("authenticator_set_passphrase", async {
-        update_vault(&app, &state, move |guard| {
-            guard
-                .set_passphrase(
-                    passphrase
-                        .as_deref()
-                        .map(|value| value.as_str().to_string()),
-                    current_password
-                        .as_deref()
-                        .map(|value| value.as_str().to_string()),
-                )
-                .map(|_| ())
-        })
-        .await
+    guard: State<'_, GuardApp>,
+    passphrase: Option<Secret>,
+    current_password: Option<Secret>,
+) -> Result<SnapshotDto, ErrorCode> {
+    on_worker_then_tray(&app, guard, |guard| {
+        guard.authenticator_set_passphrase(passphrase, current_password)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn authenticator_start_over(
+    app: AppHandle,
+    guard: State<'_, GuardApp>,
+    passphrase: Secret,
+) -> Result<SnapshotDto, ErrorCode> {
+    on_worker_then_tray(&app, guard, |guard| {
+        guard.authenticator_start_over(passphrase)
     })
     .await
 }

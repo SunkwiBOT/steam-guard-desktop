@@ -1,0 +1,15 @@
+target
+**/node_modules
+ui/dist
+ui/src/paraglide
+src-tauri/gen
+.git
+.github
+docs
+packaging
+temp
+tests
+*.md
+!THIRD_PARTY_LICENSES.md
+*.log
+.env*

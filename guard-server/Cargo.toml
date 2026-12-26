@@ -1,0 +1,42 @@
+[package]
+name = "guard-server"
+description = "Steam Guard Desktop as a server with its web interface, for Docker and Home Assistant."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "guard_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "steam-guard-server"
+path = "src/main.rs"
+
+[build-dependencies]
+serde_json = { workspace = true }
+
+[dependencies]
+guard-app = { path = "../guard-app" }
+guard-core = { path = "../guard-core" }
+steam-kit = { workspace = true, features = ["core"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ts-rs = { workspace = true }
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "multipart", "query", "tokio", "ws"] }
+base64 = "0.23"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+mime_guess = "2"
+rand = "0.10"
+rust-embed = { version = "8", features = ["interpolate-folder-path"] }
+sha2 = "0.11"
+subtle = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower-service = "0.3"
+tower-http = { version = "0.7", features = ["compression-gzip", "timeout"] }
+url = "2"

@@ -1,81 +1,129 @@
-// ! File paths handed to the import commands come from a native open dialog opened here, so the page never names a file on disk.
+// ! Every path comes from a native dialog opened here: a script in the page
+// must choose neither the file that is read nor where the secrets are written.
 
+use std::path::PathBuf;
+
+use guard_app::dto::{BackupImportDto, SnapshotDto};
+use guard_app::{GuardApp, PickKind};
 use guard_core::error_code::ErrorCode;
-use serde::Deserialize;
-use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::DialogExt;
-use ts_rs::TS;
+use steam_kit::authenticator::{backup_file_name, BACKUP_EXTENSION};
+use steam_kit::desktop::window;
+use steam_kit::logging;
+use steam_kit::secret::Secret;
+use tauri::{AppHandle, State, Wry};
+use tauri_plugin_dialog::FileDialogBuilder;
 
-use super::backup::BACKUP_EXTENSION;
-use crate::state::AppState;
+use crate::catalog;
+use crate::commands::{on_worker, on_worker_then_tray};
 
-#[derive(Debug, Clone, Copy, Deserialize, TS)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[ts(export_to = "PickKind.ts", rename_all = "SCREAMING_SNAKE_CASE")]
-#[ts(repr(enum = name))]
-pub enum PickKind {
-    Mafile,
-    Backup,
+// ! No filter: the GTK dialog is case-sensitive and would hide a `.mafile`, and the file of Steam's own application has no extension.
+fn mafile_dialog(app: &AppHandle, guard: &GuardApp) -> FileDialogBuilder<Wry> {
+    let locale = guard.settings().language.resolved();
+
+    window::any_file_dialog(
+        app,
+        catalog::text(locale, "mafile_pick_title"),
+        catalog::text(locale, "backup_all_files"),
+    )
 }
 
-#[tauri::command(async)]
-pub fn steam_guard_clear_picked_file(state: State<'_, AppState>, kind: PickKind) {
-    match kind {
-        PickKind::Mafile => state.clear_picked_mafile(),
-        PickKind::Backup => state.clear_picked_backup(),
-    }
+fn backup_dialog(app: &AppHandle, guard: &GuardApp, title: &'static str) -> FileDialogBuilder<Wry> {
+    let locale = guard.settings().language.resolved();
+
+    window::file_dialog(app, catalog::text(locale, title)).add_filter(
+        catalog::text(locale, "backup_file_filter"),
+        &[BACKUP_EXTENSION],
+    )
 }
 
-// ! The chosen path stays in `AppState` and the page only receives the display name, so a script in the webview cannot make the import commands open an arbitrary file.
+fn pick_file(
+    app: &AppHandle,
+    guard: &GuardApp,
+    kind: PickKind,
+) -> Result<Option<String>, ErrorCode> {
+    let dialog = match kind {
+        PickKind::Mafile => mafile_dialog(app, guard),
+        PickKind::Backup => backup_dialog(app, guard, "backup_pick_title"),
+    };
+    let Some(chosen) = dialog.blocking_pick_file() else {
+        return Ok(None);
+    };
+
+    let path = chosen.into_path().map_err(|_| ErrorCode::IoError)?;
+    let display_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    guard.pick_path(kind, path);
+    Ok(Some(display_name))
+}
+
+fn choose_backup_target(app: &AppHandle, guard: &GuardApp) -> Result<Option<PathBuf>, ErrorCode> {
+    backup_dialog(app, guard, "backup_export_title")
+        .set_file_name(backup_file_name())
+        .blocking_save_file()
+        .map(|chosen| {
+            chosen
+                .into_path()
+                .map_err(|_| ErrorCode::BackupTargetUnsafe)
+        })
+        .transpose()
+}
+
 #[tauri::command]
 pub async fn steam_guard_pick_file(
     app: AppHandle,
-    state: State<'_, AppState>,
+    guard: State<'_, GuardApp>,
     kind: PickKind,
-) -> Result<Option<String>, String> {
-    crate::logging::run_async("steam_guard_pick_file", async {
-        let locale = state.settings().language.resolved();
-        let result = tauri::async_runtime::spawn_blocking(
-            move || -> Result<Option<(std::path::PathBuf, String)>, String> {
-                let (title, filter, extension) = match kind {
-                    PickKind::Mafile => ("pick_mafile_title", "mafile_file_filter", "maFile"),
-                    PickKind::Backup => {
-                        ("pick_backup_title", "backup_file_filter", BACKUP_EXTENSION)
-                    }
-                };
-                let mut dialog = app
-                    .dialog()
-                    .file()
-                    .set_title(rust_i18n::t!(title, locale = locale))
-                    .add_filter(rust_i18n::t!(filter, locale = locale), &[extension]);
-                if let Some(window) = app.get_webview_window("main") {
-                    dialog = dialog.set_parent(&window);
-                }
-                let Some(chosen) = dialog.blocking_pick_file() else {
-                    return Ok(None);
-                };
-                let path = chosen
-                    .into_path()
-                    .map_err(|_| ErrorCode::IoError.to_string())?;
-                let display_name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                Ok(Some((path, display_name)))
-            },
-        )
-        .await
-        .map_err(|_| ErrorCode::WorkerFailed.to_string())??;
-        Ok(match result {
-            None => None,
-            Some((path, display_name)) => {
-                match kind {
-                    PickKind::Mafile => state.set_picked_mafile(path),
-                    PickKind::Backup => state.set_picked_backup(path),
-                }
-                Some(display_name)
-            }
-        })
+) -> Result<Option<String>, ErrorCode> {
+    on_worker(guard, move |guard| {
+        logging::run("steam_guard_pick_file", || pick_file(&app, guard, kind))
+    })
+    .await
+}
+
+#[tauri::command(async)]
+pub fn steam_guard_clear_picked_file(guard: State<'_, GuardApp>, kind: PickKind) {
+    guard.steam_guard_clear_picked_file(kind);
+}
+
+#[tauri::command]
+pub async fn steam_guard_import(
+    app: AppHandle,
+    guard: State<'_, GuardApp>,
+    passkey: Option<Secret>,
+) -> Result<SnapshotDto, ErrorCode> {
+    on_worker_then_tray(&app, guard, |guard| guard.steam_guard_import(passkey)).await
+}
+
+#[tauri::command]
+pub async fn steam_guard_export_backup(
+    app: AppHandle,
+    guard: State<'_, GuardApp>,
+    steam_id: Option<String>,
+    password: Option<Secret>,
+) -> Result<Option<usize>, ErrorCode> {
+    on_worker(guard, move |guard| {
+        let Some(path) = choose_backup_target(&app, guard)? else {
+            return Ok(None);
+        };
+
+        guard
+            .export_backup_to(&path, steam_id.as_deref(), password)
+            .map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn steam_guard_import_backup(
+    app: AppHandle,
+    guard: State<'_, GuardApp>,
+    password: Option<Secret>,
+) -> Result<BackupImportDto, ErrorCode> {
+    on_worker_then_tray(&app, guard, |guard| {
+        guard.steam_guard_import_backup(password)
     })
     .await
 }

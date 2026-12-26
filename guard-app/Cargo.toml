@@ -1,0 +1,17 @@
+[package]
+name = "guard-app"
+description = "Steam Guard Desktop application logic, shared by the desktop window and the server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+guard-core = { path = "../guard-core" }
+steam-kit = { workspace = true, features = ["core"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ts-rs = { workspace = true }
+base64 = "0.23"
+zeroize = "1"

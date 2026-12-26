@@ -9,41 +9,25 @@ repository.workspace = true
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+steam-kit = { workspace = true, features = ["build-catalog"] }
 
 [features]
-# ! Without it Tauri compiles in development mode and loads `devUrl` instead of
-# the interface embedded in the binary. Required for release builds.
+# ! Without it Tauri loads `devUrl` instead of the interface embedded in the binary.
 custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
+guard-app = { path = "../guard-app" }
 guard-core = { path = "../guard-core" }
+steam-kit = { workspace = true, features = ["desktop"] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
-tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-clipboard-manager = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 ts-rs = { workspace = true }
-base64 = "0.22"
-# ! Same crate `tauri-plugin-updater` already uses internally to verify the installer
-# artifacts: reused here to re-verify the portable executable before it replaces itself.
-minisign-verify = "0.3"
-rusqlite = { version = "0.43", features = ["bundled"] }
-zeroize = "1"
-rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
-rust-i18n = "3"
-sys-locale = "0.3"
-dirs = "6"
-
-# ! Gives the window its app id / WM class on Linux, so the desktop pairs it
-# with the installed .desktop entry and shows the application icon.
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
-glib = "0.18"
-gio = "0.18"
 
 [lib]
 name = "steam_guard_desktop_lib"

@@ -1,20 +1,19 @@
 use std::path::{Path, PathBuf};
 
-use guard_core::authenticator::{
-    CodeInfo, ConfirmationItem, ConfirmationKind, GuardKind, GuardMethod, LinkConfirmKind,
-    LinkStart, LinkStatus, LoginBegin, LoginResult, StoredAuthenticator,
+use guard_app::dto::{
+    AccountDto, AppInfoDto, BackupImportDto, CreatedFolderDto, FolderDto, SettingsDto, SnapshotDto,
 };
+use guard_app::PickKind;
 use guard_core::error_code::ErrorCode;
-use steam_guard_desktop_lib::auth_commands::backup::BackupImportDto;
-use steam_guard_desktop_lib::auth_commands::files::PickKind;
-use steam_guard_desktop_lib::commands::dto::{
-    AccountDto, AppInfoDto, FolderDto, SettingsDto, SnapshotDto, VaultStatusDto,
-};
-use steam_guard_desktop_lib::commands::updates::{UpdateInfoDto, UpdateProgressDto};
-use steam_guard_desktop_lib::locale::Language;
-use steam_guard_desktop_lib::logging::LogSnapshot;
 use steam_guard_desktop_lib::open_url::UrlDestination;
-use steam_guard_desktop_lib::settings::{Folder, SearchScope, UpdateInterval, VaultLockInterval};
+use steam_kit::authenticator::{
+    CodeInfo, ConfirmationItem, ConfirmationKind, GuardKind, GuardMethod, LinkConfirmKind,
+    LinkStart, LinkStatus, LoginBegin, LoginResult, VaultStatusDto,
+};
+use steam_kit::desktop::updates::{UpdateInfoDto, UpdateProgressDto};
+use steam_kit::locale::Language;
+use steam_kit::logging::LogSnapshot;
+use steam_kit::preferences::{SearchScope, UpdateInterval, VaultLockInterval};
 use ts_rs::{Config, TS};
 
 fn config(out_dir: &Path) -> Config {
@@ -48,14 +47,13 @@ fn main() {
     export::<AccountDto>(&cfg);
     export::<VaultStatusDto>(&cfg);
     export::<FolderDto>(&cfg);
+    export::<CreatedFolderDto>(&cfg);
     export::<SettingsDto>(&cfg);
     export::<AppInfoDto>(&cfg);
-    export::<Folder>(&cfg);
     export::<Language>(&cfg);
     export::<UpdateInterval>(&cfg);
     export::<SearchScope>(&cfg);
     export::<VaultLockInterval>(&cfg);
-    export::<StoredAuthenticator>(&cfg);
     export::<CodeInfo>(&cfg);
     export::<ConfirmationKind>(&cfg);
     export::<ConfirmationItem>(&cfg);
