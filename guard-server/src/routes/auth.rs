@@ -8,6 +8,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
+use guard_core::error_code::ErrorCode;
 use serde::{Deserialize, Serialize};
 use steam_kit::logging;
 use steam_kit::secret::Secret;
@@ -153,9 +154,20 @@ pub async fn login<H: CommandHost>(
     body: Result<Json<LoginRequest>, JsonRejection>,
 ) -> Result<Response, Failure> {
     let Json(LoginRequest { password }) = body.map_err(|_| ServerErrorCode::InvalidRequest)?;
-    let matches = state.password.matches(&password);
+    let turn = state.attempts.turn().await;
+    let checked = Arc::clone(&state);
+    // ! On a worker thread, which counts the attempt even when the visitor leaves before its end.
+    let outcome = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
 
-    match state.attempts.attempt(visitor.address, matches) {
+        checked
+            .attempts
+            .attempt(visitor.address, || checked.password.matches(&password))
+    })
+    .await
+    .map_err(|_| ErrorCode::WorkerFailed)?;
+
+    match outcome {
         SignIn::Accepted => {}
         SignIn::Refused { news } => {
             if let Some(news) = news {

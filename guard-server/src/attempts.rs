@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const MAX_FAILURES: u32 = 5;
 pub const LOCKOUT: Duration = Duration::from_secs(30);
@@ -32,8 +34,19 @@ struct Client {
     last_try: Instant,
 }
 
-#[derive(Default)]
-pub struct SignInAttempts(Mutex<HashMap<IpAddr, Client>>);
+pub struct SignInAttempts {
+    clients: Mutex<HashMap<IpAddr, Client>>,
+    turns: Arc<Semaphore>,
+}
+
+impl Default for SignInAttempts {
+    fn default() -> Self {
+        Self {
+            clients: Mutex::default(),
+            turns: Arc::new(Semaphore::new(1)),
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct VaultFailures(Mutex<HashMap<IpAddr, Instant>>);
@@ -61,14 +74,29 @@ pub fn client_of(address: IpAddr) -> IpAddr {
 }
 
 impl SignInAttempts {
-    pub fn attempt(&self, address: IpAddr, password_matches: bool) -> SignIn {
+    // ! Held for the whole of an attempt: checking a password takes memory and a full core, so a
+    // crowd of visitors costs one check at a time.
+    pub async fn turn(&self) -> OwnedSemaphorePermit {
+        Arc::clone(&self.turns)
+            .acquire_owned()
+            .await
+            .expect("the semaphore is never closed")
+    }
+
+    pub fn attempt(&self, address: IpAddr, password_matches: impl FnOnce() -> bool) -> SignIn {
         self.attempt_at(address, password_matches, Instant::now())
     }
 
-    // ! During a lockout a right password is refused like a wrong one, so a guess tells nothing.
-    fn attempt_at(&self, address: IpAddr, password_matches: bool, now: Instant) -> SignIn {
+    // ! During a lockout the password is not even checked: a right one is
+    // refused like a wrong one, so a guess tells nothing and costs nothing.
+    fn attempt_at(
+        &self,
+        address: IpAddr,
+        password_matches: impl FnOnce() -> bool,
+        now: Instant,
+    ) -> SignIn {
         let address = client_of(address);
-        let mut clients = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
         let locked_until = clients.get(&address).and_then(|known| known.locked_until);
 
         if let Some(until) = locked_until.filter(|until| now < *until) {
@@ -77,7 +105,7 @@ impl SignInAttempts {
             };
         }
 
-        if password_matches {
+        if password_matches() {
             clients.remove(&address);
 
             return SignIn::Accepted;

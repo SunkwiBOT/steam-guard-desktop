@@ -1902,6 +1902,7 @@ name = "guard-server"
 version = "1.2.0"
 dependencies = [
  "anyhow",
+ "argon2",
  "axum",
  "base64 0.23.1",
  "guard-app",
