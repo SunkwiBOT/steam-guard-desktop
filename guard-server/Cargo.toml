@@ -26,6 +26,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 ts-rs = { workspace = true }
 anyhow = "1"
+argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "multipart", "query", "tokio", "ws"] }
 base64 = "0.23"
 hyper = { version = "1", features = ["http1", "server"] }
